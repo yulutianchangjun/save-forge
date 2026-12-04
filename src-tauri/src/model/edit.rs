@@ -534,7 +534,7 @@ pub fn seal(img: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{u32_at, SlotSummary};
+    use crate::model::SlotSummary;
 
     fn empty_image() -> Vec<u8> {
         let mut img = vec![0u8; crypto::SAVE_SIZE];

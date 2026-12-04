@@ -57,6 +57,20 @@ pub struct SaveSummary {
     pub save_size: usize,
     pub account_id: u32,
     pub dirty: bool,
+    /// Number of mutations that can still be undone (newest first).
+    pub undo_depth: usize,
+    /// Label of the mutation that `undo` would revert.
+    pub undo_label: Option<String>,
+}
+
+/// One reversible mutation: the bytes that were replaced, keyed by offset.
+///
+/// Storing only the changed ranges keeps a long undo history cheap — a rare
+/// 11 MB image copy would cost more than the edit itself.
+#[derive(Debug, Clone, Serialize)]
+pub struct UndoPatch {
+    pub label: String,
+    pub ranges: Vec<(usize, Vec<u8>)>,
 }
 
 pub struct LoadedSave {
@@ -67,6 +81,41 @@ pub struct LoadedSave {
     pub file: FileMeta,
     /// Set by any mutation; cleared by a successful write.
     pub dirty: bool,
+    /// Newest last. Cleared on save / discard, capped at `UNDO_LIMIT`.
+    pub undo: Vec<UndoPatch>,
+}
+
+/// Deep enough for a comfortable editing session, shallow enough to stay small.
+pub const UNDO_LIMIT: usize = 50;
+
+/// Byte ranges where two images differ, each carrying `before`'s bytes.
+/// Nearby runs are merged so a burst of edits becomes one patch.
+pub fn diff_ranges(before: &[u8], after: &[u8]) -> Vec<(usize, Vec<u8>)> {
+    let n = before.len().min(after.len());
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < n {
+        if before[i] == after[i] {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let mut last = i;
+        let mut j = i + 1;
+        while j < n {
+            if before[j] != after[j] {
+                last = j;
+                j += 1;
+            } else if j - last <= 32 {
+                j += 1; // bridge a short stable gap inside one logical edit
+            } else {
+                break;
+            }
+        }
+        out.push((start, before[start..=last].to_vec()));
+        i = last + 1;
+    }
+    out
 }
 
 #[derive(Default)]
@@ -127,7 +176,7 @@ impl LoadedSave {
             sha1: on_disk_sha1,
         };
 
-        Ok(LoadedSave { path: path.to_path_buf(), image, crypt, file, dirty: false })
+        Ok(LoadedSave { path: path.to_path_buf(), image, crypt, file, dirty: false, undo: Vec::new() })
     }
 
     pub fn summary(&self) -> SaveSummary {
@@ -155,6 +204,8 @@ impl LoadedSave {
             },
             save_size: self.image.len(),
             dirty: self.dirty,
+            undo_depth: self.undo.len(),
+            undo_label: self.undo.last().map(|p| p.label.clone()),
         }
     }
 }

@@ -20,6 +20,7 @@ import type {
   SaveSummary,
   SlotSummary,
   SnapshotInfo,
+  UndoReport,
   WriteReport,
 } from "./types";
 
@@ -72,6 +73,14 @@ export const api = {
   writeSave: (target: string | null) => invoke<WriteReport>("write_save", { target }),
 
   snapshots: () => invoke<SnapshotInfo[]>("snapshots"),
+
+  deleteSnapshot: (path: string) => invoke<void>("delete_snapshot", { path }),
+
+  clearSnapshots: () => invoke<number>("clear_snapshots"),
+
+  undo: () => invoke<UndoReport>("undo"),
+
+  discardChanges: () => invoke<SaveSummary>("discard_changes"),
 
   restoreSnapshot: (path: string) => invoke<WriteReport>("restore_snapshot", { path }),
 };

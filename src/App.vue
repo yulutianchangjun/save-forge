@@ -30,6 +30,9 @@ const VIEWS: Record<string, unknown> = {
 const current = computed(() => VIEWS[store.state.view] ?? OverviewView);
 const dirty = computed(() => store.state.summary?.dirty ?? false);
 const confirming = ref(false);
+const askingDiscard = ref(false);
+const undoDepth = computed(() => store.state.summary?.undo_depth ?? 0);
+let discardTimer = 0;
 
 async function doSave() {
   await store.save();
@@ -40,12 +43,41 @@ async function doExport() {
   await store.saveCopy();
   confirming.value = false;
 }
+
+async function doUndo() {
+  await store.undo();
+}
+
+/** Two clicks: the first arms it, the second actually drops the edits. */
+async function doDiscard() {
+  if (!askingDiscard.value) {
+    askingDiscard.value = true;
+    window.clearTimeout(discardTimer);
+    discardTimer = window.setTimeout(() => (askingDiscard.value = false), 4000);
+    return;
+  }
+  window.clearTimeout(discardTimer);
+  askingDiscard.value = false;
+  confirming.value = false;
+  await store.discardChanges();
+}
 const dirtyLabel = computed(() => (dirty.value ? "有未保存的改动" : ""));
 
 function onKey(e: KeyboardEvent) {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+  if (!e.ctrlKey && !e.metaKey) return;
+  const key = e.key.toLowerCase();
+  if (key === "o") {
     e.preventDefault();
     void store.openViaDialog();
+    return;
+  }
+  // Ctrl+Z steps back one save edit, but inputs keep their own text undo.
+  if (key === "z" && !e.shiftKey) {
+    const el = e.target as HTMLElement | null;
+    if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+    if (!dirty.value || undoDepth.value === 0 || store.state.busy) return;
+    e.preventDefault();
+    void doUndo();
   }
 }
 
@@ -72,6 +104,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener("keydown", onKey);
+  window.clearTimeout(discardTimer);
   unlisten?.();
 });
 </script>
@@ -108,18 +141,34 @@ onUnmounted(() => {
     <div v-if="dirty && hasSave" class="savebar" role="status">
       <span class="savebar__text">
         {{ dirtyLabel }}
-        <i v-if="!confirming">改动只在内存中，写回文件后游戏才会读到</i>
-        <i v-else>
-          建议先导出副本、在游戏里确认能进，再回来覆盖原文件 —— 覆盖是否被游戏接受尚未验证。
+        <i v-if="confirming">会先存快照，再写临时文件，回读比对通过才替换原文件</i>
+        <i v-else-if="undoDepth">
+          改动只在内存中 · 可撤回 {{ undoDepth }} 步（Ctrl+Z）
         </i>
+        <i v-else>改动只在内存中，写回文件后游戏才会读到</i>
       </span>
       <span class="spacer" />
       <template v-if="!confirming">
+        <button
+          v-if="undoDepth > 0"
+          class="btn btn--ghost"
+          type="button"
+          :disabled="!!store.state.busy"
+          @click="doUndo"
+        >
+          撤回一步
+        </button>
+        <button
+          class="btn"
+          :class="askingDiscard ? 'btn--danger' : 'btn--ghost'"
+          type="button"
+          :disabled="!!store.state.busy"
+          @click="doDiscard"
+        >
+          {{ askingDiscard ? "确认放弃全部改动？" : "放弃改动" }}
+        </button>
         <button class="btn btn--primary" type="button" :disabled="!!store.state.busy" @click="confirming = true">
           保存到文件…
-        </button>
-        <button class="btn btn--ghost" type="button" :disabled="!!store.state.busy" @click="confirming = false">
-          取消
         </button>
       </template>
       <template v-else>

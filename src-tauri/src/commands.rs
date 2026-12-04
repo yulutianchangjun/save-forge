@@ -14,8 +14,8 @@ use crate::model::edit::{
 use crate::model::offsets;
 use crate::session::scan::{self, SaveCandidate};
 use crate::session::{
-    images_equivalent, list_snapshots, sha1_hex, take_snapshot, AppState, LoadedSave, SaveSummary,
-    SnapshotInfo,
+    diff_ranges, images_equivalent, list_snapshots, snapshot_dir, sha1_hex, take_snapshot,
+    AppState, LoadedSave, SaveSummary, SnapshotInfo, UndoPatch, UNDO_LIMIT,
 };
 
 type R<T> = Result<T, String>;
@@ -32,16 +32,75 @@ fn lock<'a>(state: &'a State<AppState>) -> Result<std::sync::MutexGuard<'a, Opti
     state.save.lock().map_err(|_| "存档会话锁已损坏，请重启应用".to_string())
 }
 
-/// Runs a mutation against the open image and flags the session dirty.
+/// Runs a mutation against the open image, records what it changed for undo,
+/// and flags the session dirty.
 fn mutate<T>(
     state: &State<AppState>,
+    label: &str,
     f: impl FnOnce(&mut LoadedSave) -> Result<T, EditError>,
 ) -> R<T> {
     let mut guard = lock(state)?;
     let save = guard.as_mut().ok_or_else(|| "还没有打开任何存档".to_string())?;
+
+    let before = save.image.clone();
     let out = f(save).map_err(from_edit)?;
-    save.dirty = true;
+
+    let ranges = diff_ranges(&before, &save.image);
+    if !ranges.is_empty() {
+        save.undo.push(UndoPatch {
+            label: label.to_string(),
+            ranges,
+        });
+        if save.undo.len() > UNDO_LIMIT {
+            save.undo.remove(0);
+        }
+    }
+    save.dirty = !save.undo.is_empty();
     Ok(out)
+}
+
+/// What `undo` reports back.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoReport {
+    /// Label of the mutation that was reverted, `None` when nothing was left.
+    pub reverted: Option<String>,
+    pub remaining: usize,
+    pub dirty: bool,
+}
+
+/// Steps back one mutation. Everything happens in memory; nothing is written.
+#[tauri::command]
+pub fn undo(state: State<AppState>) -> R<UndoReport> {
+    let mut guard = lock(&state)?;
+    let save = guard.as_mut().ok_or_else(|| "还没有打开任何存档".to_string())?;
+
+    let patch = save.undo.pop().ok_or_else(|| "没有可撤回的操作".to_string())?;
+    for (offset, bytes) in &patch.ranges {
+        let end = offset + bytes.len();
+        if end <= save.image.len() {
+            save.image[*offset..end].copy_from_slice(bytes);
+        }
+    }
+    // Back at the state the file had when it was opened or last written.
+    save.dirty = !save.undo.is_empty();
+
+    Ok(UndoReport {
+        reverted: Some(patch.label),
+        remaining: save.undo.len(),
+        dirty: save.dirty,
+    })
+}
+
+/// Throws away every unsaved change by reloading the file from disk.
+#[tauri::command]
+pub fn discard_changes(state: State<AppState>) -> R<SaveSummary> {
+    let mut guard = lock(&state)?;
+    let save = guard.as_mut().ok_or_else(|| "还没有打开任何存档".to_string())?;
+    let path = save.path.clone();
+    let fresh = LoadedSave::open(&path).map_err(|e| e.to_string())?;
+    *save = fresh;
+    Ok(save.summary())
 }
 
 /// Same, but refuses when the slot's region does not decode — writing into
@@ -49,6 +108,7 @@ fn mutate<T>(
 fn mutate_slot<T>(
     state: &State<AppState>,
     slot: usize,
+    label: &str,
     f: impl FnOnce(&mut LoadedSave) -> Result<T, EditError>,
 ) -> R<T> {
     {
@@ -66,7 +126,7 @@ fn mutate_slot<T>(
             ));
         }
     }
-    mutate(state, f)
+    mutate(state, label, f)
 }
 
 #[derive(Debug, Serialize)]
@@ -154,7 +214,9 @@ pub fn update_character(
     patch: CharacterPatch,
     state: State<AppState>,
 ) -> R<Vec<crate::model::SlotSummary>> {
-    mutate(&state, |save| edit::apply_character(&mut save.image, slot, &patch))?;
+    mutate(&state, "角色数值", |save| {
+        edit::apply_character(&mut save.image, slot, &patch)
+    })?;
     summary_slots(&state)
 }
 
@@ -188,7 +250,9 @@ pub fn update_equipment(
     patch: EquipPatch,
     state: State<AppState>,
 ) -> R<EquipRow> {
-    mutate_slot(&state, slot, |save| edit::apply_equipment(&mut save.image, slot, index, &patch))
+    mutate_slot(&state, slot, "装备数值", |save| {
+        edit::apply_equipment(&mut save.image, slot, index, &patch)
+    })
 }
 
 /// Every stack in the four box areas — the UI keeps this in memory so each row
@@ -269,7 +333,7 @@ pub fn set_item_amount(
     amount: u32,
     state: State<AppState>,
 ) -> R<ItemWriteResult> {
-    mutate_slot(&state, slot, |save| {
+    mutate_slot(&state, slot, "物品数量", |save| {
         edit::set_item_amount(&mut save.image, slot, area.as_deref(), item_id, amount)
     })
 }
@@ -438,6 +502,8 @@ pub fn write_save(target: Option<String>, state: State<AppState>) -> R<WriteRepo
 
     if !exported {
         save.dirty = false;
+        // the file on disk now matches memory: nothing left to undo
+        save.undo.clear();
     }
 
     Ok(WriteReport {
@@ -501,6 +567,7 @@ pub fn restore_snapshot(path: String, state: State<AppState>) -> R<WriteReport> 
 
     save.image = image;
     save.dirty = false;
+    save.undo.clear();
 
     Ok(WriteReport {
         target: target.display().to_string(),
@@ -513,4 +580,43 @@ pub fn restore_snapshot(path: String, state: State<AppState>) -> R<WriteReport> 
         exported: false,
         elapsed_ms: started.elapsed().as_millis(),
     })
+}
+
+/// Removes one snapshot. The path must live in this save's snapshot folder, so a
+/// stale or hand-written path can never delete anything else.
+#[tauri::command]
+pub fn delete_snapshot(path: String, state: State<AppState>) -> R<()> {
+    let guard = lock(&state)?;
+    let save = guard.as_ref().ok_or_else(|| "还没有打开任何存档".to_string())?;
+    let dir = snapshot_dir(&save.path);
+    let target = PathBuf::from(&path);
+    if target.parent() != Some(dir.as_path()) {
+        return Err("该文件不在当前存档的快照目录里，已拒绝删除".to_string());
+    }
+    std::fs::remove_file(&target).map_err(|e| format!("删除快照失败：{e}"))?;
+    Ok(())
+}
+
+/// Empties the snapshot folder for the open save. Returns how many were removed.
+#[tauri::command]
+pub fn clear_snapshots(state: State<AppState>) -> R<usize> {
+    let guard = lock(&state)?;
+    let save = guard.as_ref().ok_or_else(|| "还没有打开任何存档".to_string())?;
+    let dir = snapshot_dir(&save.path);
+    let stem = save
+        .path
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "SAVEDATA1000".into());
+    let mut removed = 0usize;
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Ok(0);
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with(&stem) && std::fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    Ok(removed)
 }

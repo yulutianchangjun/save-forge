@@ -671,7 +671,8 @@ function toggleAll() {
 }
 
 .amount__clear:hover {
-  color: var(--paper);
+  /* the hover fill is the yellow signal colour, so the label has to go dark */
+  color: var(--on-signal);
 }
 
 .areas {

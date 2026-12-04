@@ -48,6 +48,10 @@ pub fn run() {
             commands::item_holdings,
             commands::snapshots,
             commands::restore_snapshot,
+            commands::delete_snapshot,
+            commands::clear_snapshots,
+            commands::undo,
+            commands::discard_changes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SAVE FORGE");

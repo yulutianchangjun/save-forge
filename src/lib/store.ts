@@ -63,6 +63,8 @@ interface State {
   /** Snapshots taken for the open save. */
   snapshots: SnapshotInfo[];
   snapshotsLoading: boolean;
+  /** Bumped on every summary refresh; views use it to re-pull their lists. */
+  revision: number;
 }
 
 const state = reactive<State>({
@@ -81,6 +83,7 @@ const state = reactive<State>({
   lastWrite: null,
   snapshots: [],
   snapshotsLoading: false,
+  revision: 0,
 });
 
 let toastId = 0;
@@ -166,10 +169,14 @@ async function scan() {
 
 /** Re-reads the summary + box after a mutation. */
 async function refresh() {
-  if (!isTauri()) return;
+  if (!isTauri()) {
+    state.revision += 1;
+    return;
+  }
   const summary = await api.summary();
   state.summary = summary;
   if (summary) state.box = await api.boxIndex(state.slot);
+  state.revision += 1;
 }
 
 async function openPath(path: string) {
@@ -310,8 +317,12 @@ async function restoreSnapshot(path: string) {
 async function patchCharacter(patch: CharacterPatch) {
   if (!isTauri() || !state.summary) return;
   try {
-    const slots = await api.updateCharacter(state.slot, patch);
-    if (state.summary) state.summary = { ...state.summary, slots, dirty: true };
+    await api.updateCharacter(state.slot, patch);
+    // The core records an undo patch and the new dirty flag on the session.
+    // Re-read the whole summary so the save bar's "撤回一步" appears and the
+    // box cache stays in sync — hand-patching the slot list here used to hide
+    // undo_depth and made the undo / discard buttons look broken.
+    await refresh();
     pushToast("signal", "已写入内存", "数值已更新，记得保存到文件。");
   } catch (e) {
     pushToast("error", "写入失败", String(e));
@@ -319,6 +330,71 @@ async function patchCharacter(patch: CharacterPatch) {
 }
 
 /** Any mutation that already happened through `api` (items, equipment). */
+/** Steps back one edit in memory. */
+async function undo() {
+  if (!isTauri()) {
+    pushToast("info", "设计预览", "撤回需要 Rust 内核，请在桌面应用中运行。");
+    return;
+  }
+  state.busy = "正在撤回…";
+  try {
+    const r = await api.undo();
+    await refresh();
+    pushToast(
+      "signal",
+      "已撤回一步",
+      `${r.reverted ?? "操作"} 已还原${r.remaining ? ` · 还可撤回 ${r.remaining} 步` : " · 已回到上次保存的状态"}`,
+    );
+  } catch (e) {
+    pushToast("error", "撤回失败", String(e));
+  } finally {
+    state.busy = null;
+  }
+}
+
+/** Drops every unsaved edit by reloading the file from disk. */
+async function discardChanges() {
+  if (!isTauri()) {
+    pushToast("info", "设计预览", "放弃改动需要 Rust 内核，请在桌面应用中运行。");
+    return;
+  }
+  state.busy = "正在重新读取文件…";
+  try {
+    state.summary = await api.discardChanges();
+    await refresh();
+    pushToast("signal", "已放弃全部改动", "内存已恢复为磁盘上的内容，未写入任何东西");
+  } catch (e) {
+    pushToast("error", "放弃改动失败", String(e));
+  } finally {
+    state.busy = null;
+  }
+}
+
+async function deleteSnapshot(path: string) {
+  if (!isTauri()) return;
+  try {
+    await api.deleteSnapshot(path);
+    await loadSnapshots();
+    pushToast("signal", "快照已删除", path.split(/[\\/]/).pop() ?? path);
+  } catch (e) {
+    pushToast("error", "删除快照失败", String(e));
+  }
+}
+
+async function clearSnapshots() {
+  if (!isTauri()) return;
+  state.snapshotsLoading = true;
+  try {
+    const n = await api.clearSnapshots();
+    await loadSnapshots();
+    pushToast("signal", "快照已清空", `删除了 ${n} 份`);
+  } catch (e) {
+    pushToast("error", "清空快照失败", String(e));
+  } finally {
+    state.snapshotsLoading = false;
+  }
+}
+
 async function afterMutation(message?: string) {
   await refresh();
   if (message) pushToast("signal", "已写入内存", message);
@@ -346,6 +422,10 @@ export const store = {
   afterMutation,
   loadSnapshots,
   restoreSnapshot,
+  undo,
+  discardChanges,
+  deleteSnapshot,
+  clearSnapshots,
 };
 
 export type Store = typeof store;

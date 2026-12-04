@@ -90,6 +90,8 @@ export interface SaveSummary {
   save_size: number;
   account_id: number;
   dirty: boolean;
+  undo_depth: number;
+  undo_label: string | null;
 }
 
 export interface CategoryCount {
@@ -154,6 +156,12 @@ export interface RoundtripReport {
   encrypted_differs: boolean;
   crypt: CryptReport;
   elapsed_ms: number;
+}
+
+export interface UndoReport {
+  reverted: string | null;
+  remaining: number;
+  dirty: boolean;
 }
 
 export interface SnapshotInfo {

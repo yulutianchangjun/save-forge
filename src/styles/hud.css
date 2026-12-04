@@ -446,8 +446,12 @@
   font-stretch: 112%;
   letter-spacing: 0.02em;
   white-space: nowrap;
-  transition: background-size var(--t-wipe) var(--mech), color var(--t-press) linear,
-    background-color var(--t-press) linear;
+  /* The fill and the label must switch in the same frame. A 280 ms yellow
+     wipe paired with a 100 ms colour fade passes through dark-on-dark (light
+     theme primary) and light-on-light (dark theme) frames where the label
+     vanishes. Hover snaps straight to a readable pairing; the press motion
+     below is the only thing that animates. */
+  transition: transform var(--t-press) var(--mech), box-shadow var(--t-press) linear;
 }
 
 .btn:hover {
@@ -456,8 +460,7 @@
 }
 
 .btn:active {
-  transition-duration: var(--t-press);
-  background-size: 100% 100%;
+  transform: translateY(1px);
 }
 
 .btn[disabled] {
@@ -466,6 +469,13 @@
   background-color: transparent;
   box-shadow: inset 0 0 0 var(--rule-w) color-mix(in srgb, var(--ink-3) 42%, transparent);
   cursor: not-allowed;
+}
+
+/* a disabled button must not look enabled when the pointer passes over it */
+.btn[disabled]:hover {
+  color: var(--ink-3);
+  background-size: 0% 100%;
+  box-shadow: inset 0 0 0 var(--rule-w) color-mix(in srgb, var(--ink-3) 42%, transparent);
 }
 
 .btn--primary {
@@ -1247,4 +1257,23 @@
   color: inherit;
   box-shadow: inset 0 0 0 var(--rule-w) currentColor;
   opacity: 0.75;
+}
+
+/* The save bar inverts its own palette (dark strip / yellow in dark theme).
+   Its buttons inherit that colour, which would otherwise beat `.btn:hover`
+   and leave a light label on the yellow hover fill. Force the readable
+   pairing explicitly, with enough specificity to win in both themes. */
+.savebar .btn--primary:hover,
+[data-theme="dark"] .savebar .btn--primary:hover,
+.savebar .btn--ghost:hover {
+  color: var(--on-signal);
+  box-shadow: none;
+  opacity: 1;
+}
+
+/* Dark theme: danger text is a light coral on the yellow strip — hard to
+   read before hover, so give it an ink outline instead. */
+[data-theme="dark"] .savebar .btn--danger {
+  color: var(--on-signal);
+  box-shadow: inset 0 0 0 var(--rule-w) var(--on-signal);
 }

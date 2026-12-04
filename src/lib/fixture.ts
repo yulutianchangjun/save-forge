@@ -155,6 +155,8 @@ export const fixtureSummary: SaveSummary = {
   save_size: 11284704,
   account_id: 32840096,
   dirty: false,
+  undo_depth: 0,
+  undo_label: null,
 };
 
 export const fixtureCore: CoreMeta = {

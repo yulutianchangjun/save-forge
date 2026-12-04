@@ -3,7 +3,7 @@
  * Service bay: prove the codec is lossless for this save, then (optionally)
  * write it back with a timestamped backup. No business edits live here.
  */
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 
 import HudPanel from "../components/HudPanel.vue";
 import { api, isTauri } from "../lib/api";
@@ -20,6 +20,10 @@ const running = ref<"roundtrip" | "write" | null>(null);
 const armed = ref(false);
 const armTimer = ref(0);
 const errorMsg = ref("");
+/** Snapshot waiting for a second click before it is removed. */
+const pendingDelete = ref<string | null>(null);
+const armedClear = ref(false);
+let confirmTimer = 0;
 
 const harness = computed(() => !isTauri());
 
@@ -27,8 +31,43 @@ onMounted(() => {
   void reloadSnapshots();
 });
 
+onUnmounted(() => {
+  window.clearTimeout(armTimer.value);
+  window.clearTimeout(confirmTimer);
+});
+
 async function reloadSnapshots() {
   await store.loadSnapshots();
+}
+
+/** Two clicks to delete one snapshot, so a stray click cannot lose a backup. */
+async function doDelete(path: string) {
+  if (harness.value || running.value !== null) return;
+  if (pendingDelete.value !== path) {
+    pendingDelete.value = path;
+    armedClear.value = false;
+    window.clearTimeout(confirmTimer);
+    confirmTimer = window.setTimeout(() => (pendingDelete.value = null), 4000);
+    return;
+  }
+  window.clearTimeout(confirmTimer);
+  pendingDelete.value = null;
+  await store.deleteSnapshot(path);
+}
+
+/** Same two-click guard for emptying the whole folder. */
+async function doClear() {
+  if (harness.value || running.value !== null || !store.state.snapshots.length) return;
+  if (!armedClear.value) {
+    armedClear.value = true;
+    pendingDelete.value = null;
+    window.clearTimeout(confirmTimer);
+    confirmTimer = window.setTimeout(() => (armedClear.value = false), 4000);
+    return;
+  }
+  window.clearTimeout(confirmTimer);
+  armedClear.value = false;
+  await store.clearSnapshots();
 }
 
 async function doExport() {
@@ -91,16 +130,15 @@ async function doWrite() {
   running.value = "write";
   errorMsg.value = "";
   try {
-    writeReport.value = await api.writeSave(null);
-    store.pushToast(
-      writeReport.value.verified ? "signal" : "error",
-      writeReport.value.verified ? "已写入并校验" : "写入未通过校验",
-      writeReport.value.target,
-    );
-    armed.value = false;
+    // Go through the store, not the raw IPC: it re-reads the summary (so the
+    // dirty flag / undo depth clear), refreshes the snapshot list and already
+    // toasts on failure. Calling api.writeSave directly used to leave the
+    // save bar stuck on "有未保存的改动" after a successful write.
+    const report = await store.save();
+    if (report) writeReport.value = report;
+    else errorMsg.value = "写入未成功，原文件保持不变。";
   } catch (e) {
     errorMsg.value = String(e);
-    store.pushToast("error", "写入失败", String(e));
   } finally {
     running.value = null;
   }
@@ -228,12 +266,21 @@ async function doWrite() {
       <HudPanel eyebrow="rollback" title="快照与回滚" :tab-len="72" class="sf-enter" style="--i: 2">
         <p class="hint">
           每次写入前都会把当前文件复制到存档目录下的 <code>saveforge-snapshots</code>，最近 20 份保留。
-          恢复同样会先给"恢复前"的状态留一份快照，所以回滚本身也能撤销。
+          恢复同样会先给「恢复前」的状态留一份快照，所以回滚本身也能撤销。
+          不需要的快照可以单独删除或一键清空 —— 删除只作用于本存档的快照目录，且需要点两次确认。
         </p>
 
         <div class="row service__row">
           <button class="btn btn--ghost" type="button" :disabled="store.state.snapshotsLoading" @click="reloadSnapshots">
             {{ store.state.snapshotsLoading ? "读取中…" : "刷新快照" }}
+          </button>
+          <button
+            class="btn btn--danger btn--icon"
+            type="button"
+            :disabled="harness || running !== null || store.state.snapshotsLoading || !store.state.snapshots.length"
+            @click="doClear"
+          >
+            {{ armedClear ? "再次点击确认清空" : "清空全部" }}
           </button>
           <span class="eyebrow">// {{ store.state.snapshots.length }} 份</span>
         </div>
@@ -251,6 +298,16 @@ async function doWrite() {
             <button class="btn btn--ghost btn--icon" type="button" :disabled="!snap.readable || running !== null"
               @click="doRestore(snap.path)">
               恢复
+            </button>
+            <button
+              class="snapdel"
+              type="button"
+              :data-armed="pendingDelete === snap.path ? 'true' : 'false'"
+              :disabled="harness || running !== null"
+              :title="pendingDelete === snap.path ? '再次点击确认删除这份快照' : '删除这份快照'"
+              @click="doDelete(snap.path)"
+            >
+              {{ pendingDelete === snap.path ? "确认删除？" : "删除" }}
             </button>
           </li>
         </ul>
@@ -385,12 +442,56 @@ async function doWrite() {
 
 .snaps__row {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr) 88px auto auto;
+  grid-template-columns: 132px minmax(0, 1fr) 88px 62px auto auto;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 7px 0;
   border-bottom: var(--rule-w) solid var(--rule);
   font-size: var(--fs-field);
+}
+
+/* Delete control: a flat colour swap, never a coloured layer wiping over the
+   label. Every state (rest / hover / armed / disabled) keeps a readable pair. */
+.snapdel {
+  min-height: 30px;
+  padding: 0 10px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-field);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: var(--danger);
+  background-color: transparent;
+  box-shadow: inset 0 0 0 var(--rule-w) color-mix(in srgb, var(--danger) 45%, transparent);
+  transition: color var(--t-press) linear, background-color var(--t-press) linear;
+}
+
+.snapdel:hover,
+.snapdel[data-armed="true"] {
+  color: var(--paper);
+  background-color: var(--danger);
+  box-shadow: none;
+}
+
+[data-theme="dark"] .snapdel:hover,
+[data-theme="dark"] .snapdel[data-armed="true"] {
+  color: #14181a;
+}
+
+.snapdel[disabled] {
+  color: var(--ink-3);
+  background-color: transparent;
+  box-shadow: inset 0 0 0 var(--rule-w) color-mix(in srgb, var(--ink-3) 42%, transparent);
+  cursor: not-allowed;
+}
+
+.snapdel[disabled]:hover {
+  color: var(--ink-3);
+  background-color: transparent;
+}
+
+[data-theme="dark"] .snapdel[disabled]:hover {
+  color: var(--ink-3);
 }
 
 .snaps__when {

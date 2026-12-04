@@ -1,0 +1,141 @@
+/* ==========================================================================
+   SAVE FORGE — design tokens
+   Variant card
+     accent   yellow  #FFFA00   (single accent: here / act on this / look at this)
+     paper    cool              (neutral graphite, a hair of blue in the black)
+     cut      standard  7 / 8 / 26 / 52
+     ground   grid              (48px engineering grid, 4% ink)
+     density  compact           (0.9375× type + spacing)
+     motion   full
+   Fixed rules carried over: one accent used as fill only, cut corner = pressable,
+   wide latin caps over bold Chinese, real numbers as ornament, 1px rules,
+   mechanical motion, radius 0, no shadows / glows / gradients, red for delete.
+   ========================================================================== */
+
+@font-face {
+  font-family: "Saira";
+  src: url("../assets/fonts/Saira.ttf") format("truetype");
+  font-weight: 100 900;
+  font-stretch: 50% 125%;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* ---- surfaces (light) ---- */
+  --paper: #f2f4f5;
+  --panel: #ffffff;
+  --panel-2: #fafbfb;
+  --ink: #14181a;
+  --ink-2: #5b656a;
+  --ink-3: #8b9599;
+  --rule: #d5dade;
+  --rule-strong: #b9c1c6;
+  --chip: #e3e7e9;
+  --chip-hover: #d8dde0;
+
+  /* ---- accent ---- */
+  --signal: #fffa00;
+  --on-signal: #14181a;
+  --trace: #14181a;
+  --mark: rgba(255, 250, 0, 0.55);
+
+  /* ---- constant ---- */
+  --command-bar: #14181a;
+  --command-bar-ink: #eef1f2;
+  --command-bar-ink-2: #8d979b;
+  --tag-bg: #14181a;
+  --tag-fg: #ffffff;
+  --danger: #b3261e;
+  --scrim: rgba(20, 24, 26, 0.5);
+  --tri-a: #ff00f0;
+  --tri-b: #fffa00;
+  --tri-c: #00ffa2;
+  --ok: #00ffa2;
+  --warn: #ffb31f;
+
+  /* ---- type ---- */
+  --font-ui: "Saira", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei UI",
+    "Microsoft YaHei", system-ui, sans-serif;
+  --font-text: "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei UI",
+    "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Saira", ui-monospace, "Cascadia Mono", "Consolas", monospace;
+
+  --fs-display: clamp(2.6rem, 5.2vw, 4.2rem);
+  --fs-h1: 1.85rem;
+  --fs-title: 1.3rem;
+  --fs-h2: 1.02rem;
+  --fs-body: 0.94rem;
+  --fs-ui: 0.84rem;
+  --fs-field: 0.72rem;
+  --fs-eyebrow: 0.66rem;
+  --fs-micro: 0.6rem;
+
+  --lh-body: 1.8;
+  --lh-ui: 1.55;
+
+  /* ---- geometry ---- */
+  --cut-sm: 7px;
+  --cut-btn: 8px;
+  --cut-panel: 26px;
+  --cut-frame: 52px;
+
+  --hair: 1px;
+  --rule-w: 1px;
+  --tab-w: 5px;
+  --trace-w: 4px;
+  --strip-w: 3px;
+
+  --pad-page: 28px;
+  --gap: 16px;
+  --gap-lg: 24px;
+  --row-pad: 10px;
+  --rail-w: 214px;
+  --bar-h: 56px;
+  --status-h: 30px;
+
+  --hatch-size: 6.5px;
+
+  /* ---- motion ---- */
+  --snap: cubic-bezier(0.16, 1, 0.3, 1);
+  --mech: cubic-bezier(0.7, 0, 0.2, 1);
+  --plain: cubic-bezier(0.2, 0.7, 0.1, 1);
+
+  --t-press: 100ms;
+  --t-row: 200ms;
+  --t-wipe: 280ms;
+  --t-come: 320ms;
+  --t-panel: 360ms;
+  --t-sweep: 600ms;
+
+  color-scheme: light;
+}
+
+/* ---- surfaces (dark, cool paper) ---------------------------------------- */
+[data-theme="dark"] {
+  --paper: #171a1c;
+  --panel: #1f2326;
+  --panel-2: #23282b;
+  --ink: #eef1f2;
+  --ink-2: #a3adb2;
+  --ink-3: #7a858a;
+  --rule: #333b40;
+  --rule-strong: #4a5459;
+  --chip: #2a3034;
+  --chip-hover: #333a3f;
+
+  --signal: #fffa00;
+  --on-signal: #14181a;
+  --trace: #fffa00;
+  --mark: rgba(255, 250, 0, 0.22);
+
+  --command-bar: #0f1214;
+  --command-bar-ink: #eef1f2;
+  --command-bar-ink-2: #828c91;
+  --tag-bg: #3a4247;
+  --tag-fg: #eef1f2;
+  --danger: #ff8a7a;
+  --scrim: rgba(0, 0, 0, 0.66);
+
+  color-scheme: dark;
+}

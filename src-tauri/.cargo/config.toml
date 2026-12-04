@@ -1,0 +1,6 @@
+# The workspace path contains non-ASCII characters and the GNU toolchain's
+# dlltool cannot open .def paths outside the ASCII range. Keep the build
+# directory on a plain ASCII path. It lives on E: on purpose: nothing from this
+# project is written to the system drive.
+[build]
+target-dir = "E:/mhw-build-target"

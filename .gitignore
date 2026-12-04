@@ -1,0 +1,22 @@
+# dependencies & build output
+node_modules/
+dist/
+src-tauri/target/
+
+# local tooling artefacts
+tools/layout.json
+sample/
+*.log
+
+# editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# third-party reference checkout (50 MB) and the UI skill bundle (431 MB).
+# The reference is only needed to regenerate tools/layout.json and the constant
+# tables; clone https://github.com/EnderHDMC/MHWISaveEditor next to this repo
+# if you want to re-run those scripts.
+MHWISaveEditor/
+skills/

@@ -49,7 +49,7 @@ pub const SAVE_SIZE: usize = 11_284_704;
 pub const HEADER_LEN: usize = 0x40;
 /// Offset of the 20-byte SHA-1 inside the header.
 pub const HASH_OFFSET: usize = 0x0C;
-const CHECKSUM_LEN: usize = 0x200;
+pub const CHECKSUM_LEN: usize = 0x200;
 
 /// One encrypted region: `(offset, payload length, logical slot index)`.
 pub const REGIONS: [(usize, usize, i32); 4] = [
@@ -118,6 +118,16 @@ pub fn byte_swap(data: &mut [u8]) {
     }
 }
 
+/// Diagnostic only: undo the file-wide Blowfish pass and stop before the
+/// per-region AES pass, so the reference C++ can work on the same bytes.
+pub fn to_intermediate(raw: &[u8]) -> Vec<u8> {
+    let mut data = raw.to_vec();
+    byte_swap(&mut data);
+    blowfish_ecb(&mut data, true);
+    byte_swap(&mut data);
+    data
+}
+
 fn blowfish_ecb(data: &mut [u8], decrypt: bool) {
     let cipher: Blowfish<BE> = Blowfish::new_from_slice(SAVE_KEY.as_bytes())
         .expect("the static key length is valid for blowfish");
@@ -182,6 +192,16 @@ fn crc32_ints(iv: u32, data: &[i32], offset: usize, length: usize) -> u32 {
 }
 
 /// The 0x200-byte checksum block that follows each region.
+/// Public wrapper so diagnostics can compare a stored block with a recomputed one.
+pub fn checksum_block(
+    data: &[u8],
+    offset: usize,
+    length: usize,
+    save_slot: i32,
+) -> [u8; CHECKSUM_LEN] {
+    slot_checksum(data, offset, length, save_slot)
+}
+
 fn slot_checksum(data: &[u8], offset: usize, length: usize, save_slot: i32) -> [u8; CHECKSUM_LEN] {
     let constants: [u32; 4] = [0x5501_2174, 0x09FA_3690, 0x4F5A_E762, 0xA37A_55D7];
     let generator: [i32; 8] = [
@@ -256,6 +276,20 @@ fn slot_checksum(data: &[u8], offset: usize, length: usize, save_slot: i32) -> [
     checksum
 }
 
+pub fn salt_for(key_salt: u32) -> [u8; CHECKSUM_LEN] {
+    generate_salt(key_salt)
+}
+
+pub fn key_length_for(key_salt: u32, length: usize) -> [i32; 32] {
+    generate_key_length(key_salt, length)
+}
+
+/// CRC32 over `data[start..start+len]`, seeded with `init` — the same helper the
+/// key-salt derivation uses.
+pub fn crc32_block(data: &[u8], start: usize, len: usize) -> u32 {
+    crc32_bytes(0xA37A_55D7, data, start, len)
+}
+
 fn generate_salt(key_salt: u32) -> [u8; CHECKSUM_LEN] {
     const ICEBORNE_CRC: u32 = 0x0BD7_5F29;
     let c = key_salt ^ 0x4BF0_CF23;
@@ -304,7 +338,10 @@ fn generate_key_length(key_salt: u32, length: usize) -> [i32; 32] {
     let mut key_length = [0i32; 32];
 
     for (i, slot) in key_length.iter_mut().enumerate().take(31) {
-        let a = (key_salt.wrapping_add(i as u32) & 0xFFF) ^ 0x5D7;
+        // `INTEGER_CONSTANTS[(keySalt + i) & 0xFFF ^ 0x5D7]` — the table lookup
+        // is part of the expression; skipping it shifts every slice boundary.
+        let index = (key_salt.wrapping_add(i as u32) & 0xFFF) ^ 0x5D7;
+        let a = tables::INTEGER_CONSTANTS[index as usize];
         let b = tables::FLOAT_CONSTANTS[((a & 0xFFF) ^ 0x885) as usize] - 0.5;
         *slot = (((b * average_length as f32) as i32)
             .wrapping_add(expected_length)

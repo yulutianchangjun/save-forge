@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::crypto;
 use crate::data::{category, ITEM_DB};
 use crate::model::offsets;
-use crate::model::{fixed_str, put_u32, u32_at};
+use crate::model::{put_u32, u32_at};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EditError {

@@ -29,6 +29,8 @@ const errorMsg = ref("");
 /** Which box an edit targets; "auto" routes by the item's category. */
 const area = ref<string>("auto");
 const onlyOwned = ref(false);
+/** 只看宝玉类素材（宝玉/红玉/天玉/零玉…），这一类没有独立分类，只能按名字归组。 */
+const gemOnly = ref(false);
 const selected = ref<Set<number>>(new Set());
 const bulkAmount = ref(99);
 const busyId = ref<number | null>(null);
@@ -85,6 +87,14 @@ function localPage(): ItemPage {
     return `${item.id} ${item.name_chs} ${item.name_eng}`.toLowerCase().includes(q);
   });
   if (onlyOwned.value) hits = hits.filter((i) => fixtureBox.entries.some((e) => e.id === i.id));
+  if (gemOnly.value) {
+    hits = hits.filter(
+      (i) =>
+        i.category === 1 &&
+        i.name_chs.includes("玉") &&
+        !i.name_eng.toLowerCase().includes("armor sphere"),
+    );
+  }
   return {
     total: hits.length,
     offset: offset.value,
@@ -98,7 +108,13 @@ async function load() {
   errorMsg.value = "";
   try {
     page.value = isTauri()
-      ? await api.queryItems(query.value, category.value, offset.value, PAGE)
+      ? await api.queryItems(
+          query.value,
+          category.value,
+          gemOnly.value ? "gems" : null,
+          offset.value,
+          PAGE,
+        )
       : localPage();
     selected.value = new Set();
   } catch (e) {
@@ -116,10 +132,15 @@ watch(query, () => {
     void load();
   }, 180);
 });
-watch(category, () => {
+watch([category, gemOnly], () => {
   offset.value = 0;
   void load();
 });
+
+function toggleGems() {
+  gemOnly.value = !gemOnly.value;
+  if (gemOnly.value) category.value = null;
+}
 
 onMounted(load);
 
@@ -137,6 +158,7 @@ function clearFilters() {
   query.value = "";
   category.value = null;
   onlyOwned.value = false;
+  gemOnly.value = false;
   offset.value = 0;
   void load();
 }
@@ -276,12 +298,21 @@ function toggleAll() {
 
           <span class="toolbar__hint">
             数量 1–9999；0 表示清空该物品。同一物品会更新已有堆叠，不会重复占格。
+            搜「宝玉」只命中名字里带「宝玉」的词条；点上方「宝玉」可一次列出全部宝玉 / 红玉 / 天玉 / 零玉。
           </span>
         </div>
 
         <div class="cats">
-          <button type="button" class="chip" :aria-pressed="category === null" @click="category = null">
+          <button
+            type="button"
+            class="chip"
+            :aria-pressed="category === null && !gemOnly"
+            @click="category = null; gemOnly = false"
+          >
             全部 <b>{{ num(store.state.core?.item_count ?? 0) }}</b>
+          </button>
+          <button type="button" class="chip" :aria-pressed="gemOnly" @click="toggleGems">
+            宝玉
           </button>
           <button
             v-for="c in categories"
@@ -417,6 +448,21 @@ function toggleAll() {
         </tbody>
       </table>
 
+      <!-- 底部分页：长列表滚到底部也能直接翻页，不用再拉回顶部 -->
+      <div class="pager pager--bottom">
+        <span class="eyebrow">// page {{ pad(currentPage) }} / {{ pad(totalPages) }} · {{ num(page?.total ?? 0) }} 条</span>
+        <span class="spacer" />
+        <button class="btn btn--ghost" type="button" :disabled="offset === 0" @click="go(-1)">上一页</button>
+        <button
+          class="btn btn--ghost"
+          type="button"
+          :disabled="offset + PAGE >= (page?.total ?? 0)"
+          @click="go(1)"
+        >
+          下一页
+        </button>
+      </div>
+
       <div v-if="!loading && visibleRows.length === 0" class="empty index__empty">
         <span class="eyebrow">// no match</span>
         <p class="empty__line">
@@ -532,6 +578,11 @@ function toggleAll() {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.pager--bottom {
+  padding: 10px 18px;
+  border-top: var(--rule-w) solid var(--rule);
 }
 
 .bulk {

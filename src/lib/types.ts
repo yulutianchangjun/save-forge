@@ -92,6 +92,7 @@ export interface SaveSummary {
   dirty: boolean;
   undo_depth: number;
   undo_label: string | null;
+  snapshot_limit: number;
 }
 
 export interface CategoryCount {
@@ -267,6 +268,8 @@ export interface EquipRow {
   type_id: number;
   type_label: string;
   id: number;
+  name_chs: string;
+  name_eng: string;
   level: number;
   points: number;
   decos: [number, number, number];

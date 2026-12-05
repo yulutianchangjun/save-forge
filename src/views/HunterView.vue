@@ -353,7 +353,7 @@ function gearGo(delta: number) {
             <circle cx="6.8" cy="6.8" r="4.6" stroke="currentColor" stroke-width="1.4" />
             <path d="M10.4 10.4L14 14" stroke="currentColor" stroke-width="1.4" />
           </svg>
-          <input v-model="gearQuery" type="search" placeholder="按 ID 过滤，例如 1234" autocomplete="off" />
+          <input v-model="gearQuery" type="search" placeholder="按名称或 ID 搜索，例如 苍星太刀 / 93" autocomplete="off" />
         </label>
         <span class="spacer" />
         <span class="eyebrow">// page {{ pad(gearPage) }} / {{ pad(gearPages) }}</span>
@@ -375,19 +375,19 @@ function gearGo(delta: number) {
         <div class="gear__list">
           <table class="tbl tbl--fixed">
             <colgroup>
-              <col style="width: 56px" />
-              <col style="width: 84px" />
-              <col />
-              <col style="width: 74px" />
+              <col style="width: 48px" />
               <col style="width: 62px" />
-              <col style="width: 132px" />
-              <col style="width: 60px" />
+              <col />
+              <col style="width: 56px" />
+              <col style="width: 46px" />
+              <col style="width: 118px" />
+              <col style="width: 52px" />
             </colgroup>
             <thead>
               <tr>
                 <th>索引</th>
                 <th>分类</th>
-                <th>ID</th>
+                <th>装备</th>
                 <th class="t-r">等级</th>
                 <th class="t-r">吸血</th>
                 <th>装饰品</th>
@@ -401,8 +401,11 @@ function gearGo(delta: number) {
                 :data-active="selected?.index === row.index ? 'true' : 'false'"
               >
                 <td class="t-mono">{{ pad(row.index, 3) }}</td>
-                <td>{{ row.type_label }}</td>
-                <td class="t-mono">{{ row.id }}</td>
+                <td class="gear__type">{{ row.type_label }}</td>
+                <td class="gear__name">
+                  <b class="truncate">{{ row.name_chs || row.name_eng || "未知装备" }}</b>
+                  <i>#{{ row.id }}</i>
+                </td>
                 <td class="t-r t-mono">{{ row.level }}</td>
                 <td class="t-r t-mono">{{ row.health_regen || "—" }}</td>
                 <td class="decos truncate">{{ row.deco_names.filter((n) => n !== "—").join(" / ") || "—" }}</td>
@@ -426,8 +429,9 @@ function gearGo(delta: number) {
         <aside class="gear__editor" :data-empty="selected ? 'false' : 'true'">
           <template v-if="selected">
             <div class="gear__head">
-              <span class="eyebrow">// 编辑 {{ selected.category_label }} #{{ selected.id }}</span>
-              <b>{{ selected.type_label }} · 索引 {{ pad(selected.index, 3) }}</b>
+              <span class="eyebrow">// 编辑 {{ selected.category_label }} · {{ selected.type_label }}</span>
+              <b class="truncate">{{ selected.name_chs || selected.name_eng || "未知装备" }}</b>
+              <i class="gear__id">#{{ selected.id }} · 索引 {{ pad(selected.index, 3) }}</i>
             </div>
 
             <div class="form form--tight">
@@ -617,6 +621,39 @@ function gearGo(delta: number) {
   font-family: var(--font-ui);
   font-size: var(--fs-h2);
   font-weight: 700;
+}
+
+.gear__id {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: var(--fs-field);
+  color: var(--ink-3);
+}
+
+.gear__type {
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.gear__name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gear__name b {
+  min-width: 0;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.gear__name i {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-3);
 }
 
 .tbl tbody tr[data-active="true"] {

@@ -61,6 +61,8 @@ pub struct SaveSummary {
     pub undo_depth: usize,
     /// Label of the mutation that `undo` would revert.
     pub undo_label: Option<String>,
+    /// Snapshot files kept per save (oldest are pruned past this).
+    pub snapshot_limit: usize,
 }
 
 /// One reversible mutation: the bytes that were replaced, keyed by offset.
@@ -87,6 +89,10 @@ pub struct LoadedSave {
 
 /// Deep enough for a comfortable editing session, shallow enough to stay small.
 pub const UNDO_LIMIT: usize = 50;
+
+/// How many snapshot files to keep per save. Past this, the oldest copies are
+/// removed first — the same rolling policy as an RDB snapshot rotation.
+pub const SNAPSHOT_KEEP: usize = 20;
 
 /// Byte ranges where two images differ, each carrying `before`'s bytes.
 /// Nearby runs are merged so a burst of edits becomes one patch.
@@ -206,6 +212,7 @@ impl LoadedSave {
             dirty: self.dirty,
             undo_depth: self.undo.len(),
             undo_label: self.undo.last().map(|p| p.label.clone()),
+            snapshot_limit: SNAPSHOT_KEEP,
         }
     }
 }
@@ -265,7 +272,7 @@ pub fn take_snapshot(target: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(&dir)?;
     let path = snapshot_path_for(target);
     std::fs::copy(target, &path)?;
-    prune_snapshots(target, 20);
+    prune_snapshots(target, SNAPSHOT_KEEP);
     Ok(path)
 }
 
@@ -457,7 +464,7 @@ mod tests {
         for _ in 0..25 {
             take_snapshot(&target).unwrap();
         }
-        assert!(list_snapshots(&target).len() <= 20, "the folder stays bounded");
+        assert!(list_snapshots(&target).len() <= SNAPSHOT_KEEP, "the folder stays bounded");
 
         std::fs::remove_dir_all(&dir).ok();
     }

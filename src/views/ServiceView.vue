@@ -9,6 +9,7 @@ import HudPanel from "../components/HudPanel.vue";
 import { api, isTauri } from "../lib/api";
 import { store } from "../lib/store";
 import { bytes, num, shortHash, timestamp } from "../lib/format";
+import { IS_RELEASE } from "../lib/edition";
 import type { RoundtripReport, WriteReport } from "../lib/types";
 
 const save = computed(() => store.state.summary);
@@ -147,7 +148,14 @@ async function doWrite() {
 
 <template>
   <div v-if="save" class="stack">
-    <HudPanel eyebrow="service" title="加解密回环" :tab-len="96" class="sf-enter" style="--i: 0">
+    <HudPanel
+      v-if="!IS_RELEASE"
+      eyebrow="service"
+      title="加解密回环"
+      :tab-len="96"
+      class="sf-enter"
+      style="--i: 0"
+    >
       <template #tools>
         <span class="tag tag--line">不落盘</span>
       </template>
@@ -207,19 +215,24 @@ async function doWrite() {
           </div>
           <div class="field">
             <span class="field__k">快照</span>
-            <span class="field__v">写入前自动存到 <em>saveforge-snapshots/</em>，最近 20 份</span>
+            <span class="field__v">写入前自动存到 <em>saveforge-snapshots/</em>，最多保留 {{ save.snapshot_limit }} 份</span>
           </div>
           <div class="field">
             <span class="field__k">写入大小</span>
-            <span class="field__v">{{ bytes(core?.save_size ?? save.save_size) }} <span class="sep">│</span> SHA-1 重算 <span class="sep">│</span> 4 段 AES 重加密</span>
+            <span v-if="IS_RELEASE" class="field__v">{{ bytes(core?.save_size ?? save.save_size) }}</span>
+            <span v-else class="field__v">{{ bytes(core?.save_size ?? save.save_size) }} <span class="sep">│</span> SHA-1 重算 <span class="sep">│</span> 4 段 AES 重加密</span>
           </div>
         </div>
 
         <div class="notice service__notice">
           <span class="notice__flag" aria-hidden="true" />
           <div class="notice__body">
-            <b>写入是事务式的</b>
-            <p>
+            <b>{{ IS_RELEASE ? "写入前会自动备份" : "写入是事务式的" }}</b>
+            <p v-if="IS_RELEASE">
+              每次写入都会先在 <em>saveforge-snapshots/</em> 留一份快照；校验通过才替换原文件，
+              失败时原文件保持不变。请先完全关闭游戏。
+            </p>
+            <p v-else>
               先存快照，再把密文写成临时文件，回读解密后与内存中的镜像逐字节比对；
               只有完全一致才替换原文件。任一步失败，原文件保持不变。请先关闭游戏。
             </p>
@@ -265,9 +278,10 @@ async function doWrite() {
 
       <HudPanel eyebrow="rollback" title="快照与回滚" :tab-len="72" class="sf-enter" style="--i: 2">
         <p class="hint">
-          每次写入前都会把当前文件复制到存档目录下的 <code>saveforge-snapshots</code>，最近 20 份保留。
+          每次写入前都会把当前文件复制到存档目录下的 <code>saveforge-snapshots</code>，
+          最多保留 {{ save.snapshot_limit }} 份；满后自动删除最旧的一份，新快照顶替旧快照。
           恢复同样会先给「恢复前」的状态留一份快照，所以回滚本身也能撤销。
-          不需要的快照可以单独删除或一键清空 —— 删除只作用于本存档的快照目录，且需要点两次确认。
+          不需要的快照可以单独删除或一键清空，均需要点两次确认。
         </p>
 
         <div class="row service__row">
@@ -314,7 +328,14 @@ async function doWrite() {
         <p v-else class="empty__line">还没有快照。第一次写入后这里会列出可回滚的副本。</p>
       </HudPanel>
 
-      <HudPanel eyebrow="reference" title="内核参数" :tab-len="64" class="sf-enter" style="--i: 3">
+      <HudPanel
+        v-if="!IS_RELEASE"
+        eyebrow="reference"
+        title="内核参数"
+        :tab-len="64"
+        class="sf-enter"
+        style="--i: 3"
+      >
         <div class="fields">
           <div class="field">
             <span class="field__k">镜像长度</span>

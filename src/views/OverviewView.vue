@@ -7,6 +7,7 @@ import MeterBar from "../components/MeterBar.vue";
 import CountUp from "../components/CountUp.vue";
 import { store } from "../lib/store";
 import { bytes, num, ordinal, offset, playtime, timestamp } from "../lib/format";
+import { IS_RELEASE } from "../lib/edition";
 import type { SlotSummary } from "../lib/types";
 
 const save = computed(() => store.state.summary);
@@ -92,7 +93,7 @@ const regionName: Record<number, string> = {
             <span class="field__v">
               {{ num(save.header.account_id) }}
               <span class="sep">│</span>
-              <em>{{ save.header.steam_id_hex }}</em>
+              <em v-if="!IS_RELEASE">{{ save.header.steam_id_hex }}</em>
             </span>
           </div>
           <div class="field">
@@ -118,7 +119,7 @@ const regionName: Record<number, string> = {
       </div>
     </HudPanel>
 
-    <div class="split">
+    <div class="split" :class="{ 'split--single': IS_RELEASE }">
       <!-- slot records -->
       <HudPanel eyebrow="hunter slots" title="角色槽位" :tab-len="72" class="sf-enter" style="--i: 1">
         <template #tools>
@@ -157,8 +158,15 @@ const regionName: Record<number, string> = {
         </template>
       </HudPanel>
 
-      <!-- integrity -->
-      <HudPanel eyebrow="integrity" title="完整性校验" :tab-len="72" class="sf-enter" style="--i: 2">
+      <!-- integrity: codec diagnostics, development builds only -->
+      <HudPanel
+        v-if="!IS_RELEASE"
+        eyebrow="integrity"
+        title="完整性校验"
+        :tab-len="72"
+        class="sf-enter"
+        style="--i: 2"
+      >
         <template #tools>
           <span class="tag" :class="allOk ? 'tag--signal' : 'tag--line'">
             {{ allOk ? "SHA-1 PASS" : "SHA-1 FAIL" }}

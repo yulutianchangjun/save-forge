@@ -202,8 +202,14 @@ pub fn get_summary(state: State<AppState>) -> R<Option<SaveSummary>> {
 }
 
 #[tauri::command]
-pub fn query_items(query: String, category: Option<u32>, offset: usize, limit: usize) -> ItemPage {
-    ITEM_DB.search(&query, category, offset, limit)
+pub fn query_items(
+    query: String,
+    category: Option<u32>,
+    group: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> ItemPage {
+    ITEM_DB.search(&query, category, group.as_deref(), offset, limit)
 }
 
 // ------------------------------------------------------------------- editing

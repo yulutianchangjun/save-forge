@@ -157,6 +157,7 @@ export const fixtureSummary: SaveSummary = {
   dirty: false,
   undo_depth: 0,
   undo_label: null,
+  snapshot_limit: 20,
 };
 
 export const fixtureCore: CoreMeta = {
@@ -272,7 +273,7 @@ export const fixtureEquip = {
   rows: [
     {
       index: 0, category: 1, category_label: "武器", type_id: 0, type_label: "大剑",
-      id: 1024, level: 12, points: 0, decos: [739, -1, -1] as [number, number, number],
+      id: 1024, name_chs: "铁制大剑", name_eng: "Iron Great Sword", level: 12, points: 0, decos: [739, -1, -1] as [number, number, number],
       bowgun_mods: [0, 0, 0, 0, 0] as [number, number, number, number, number],
       augments: [1, 2, 0] as [number, number, number], pendant: 0, extra_slots: 0,
       attack_increase: 1, affinity_increase: 0, defense_increase: 0, slot_upgrade: 1,
@@ -282,7 +283,7 @@ export const fixtureEquip = {
     },
     {
       index: 1, category: 1, category_label: "武器", type_id: 3, type_label: "太刀",
-      id: 1187, level: 10, points: 0, decos: [2025, 2074, -1] as [number, number, number],
+      id: 1187, name_chs: "苍星太刀", name_eng: "Azure Star Blade", level: 10, points: 0, decos: [2025, 2074, -1] as [number, number, number],
       bowgun_mods: [0, 0, 0, 0, 0] as [number, number, number, number, number],
       augments: [0, 1, 0] as [number, number, number], pendant: 1, extra_slots: 0,
       attack_increase: 0, affinity_increase: 1, defense_increase: 0, slot_upgrade: 0,
@@ -292,7 +293,7 @@ export const fixtureEquip = {
     },
     {
       index: 2, category: 0, category_label: "防具", type_id: 0, type_label: "头盔",
-      id: 441, level: 20, points: 0, decos: [-1, -1, -1] as [number, number, number],
+      id: 441, name_chs: "猎人头盔", name_eng: "Hunter's Headgear", level: 20, points: 0, decos: [-1, -1, -1] as [number, number, number],
       bowgun_mods: [0, 0, 0, 0, 0] as [number, number, number, number, number],
       augments: [0, 0, 0] as [number, number, number], pendant: 0, extra_slots: 0,
       attack_increase: 0, affinity_increase: 0, defense_increase: 2, slot_upgrade: 0,

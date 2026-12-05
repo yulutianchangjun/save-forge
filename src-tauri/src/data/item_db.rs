@@ -357,9 +357,19 @@ impl ItemDb {
 
     /// Paginated search. `query` matches id, Chinese name or English name;
     /// `category` = `None` keeps everything.
-    pub fn search(&self, query: &str, category: Option<u32>, offset: usize, limit: usize) -> ItemPage {
+    /// `group = Some("gems")` keeps only the "gem" materials (宝玉 / 红玉 / 天玉 …),
+    /// which share no category of their own.
+    pub fn search(
+        &self,
+        query: &str,
+        category: Option<u32>,
+        group: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> ItemPage {
         let needle = query.trim().to_lowercase();
         let limit = limit.clamp(1, 500);
+        let gems_only = group == Some("gems");
 
         let hits: Vec<&ItemEntry> = self
             .entries
@@ -367,6 +377,9 @@ impl ItemDb {
             .enumerate()
             .filter(|(i, e)| {
                 if e.id == 0 {
+                    return false;
+                }
+                if gems_only && !is_gem(e) {
                     return false;
                 }
                 if let Some(cat) = category {
@@ -386,6 +399,14 @@ impl ItemDb {
         let items = hits.into_iter().skip(offset).take(limit).cloned().collect();
         ItemPage { total, offset, items, categories: self.category_counts() }
     }
+}
+
+/// “宝玉”类素材：名称含「玉」，且排除强化用的铠玉（Armor Sphere）。
+/// 这一组没有自己的 itemCategory，只能按名字归类。
+fn is_gem(entry: &ItemEntry) -> bool {
+    entry.category == category::MATERIAL
+        && entry.name_chs.contains('玉')
+        && !entry.name_eng.to_lowercase().contains("armor sphere")
 }
 
 pub fn adjust_item_id(id: u32) -> u32 {
@@ -420,17 +441,27 @@ mod tests {
     #[test]
     fn search_matches_id_and_names() {
         let db = &*ITEM_DB;
-        let page = db.search("回复药", None, 0, 10);
+        let page = db.search("回复药", None, None, 0, 10);
         assert!(page.total >= 1);
         assert!(page.items.iter().any(|e| e.name_chs.contains("回复药")));
 
-        let by_id = db.search("1", Some(category::ITEM), 0, 5);
+        let by_id = db.search("1", Some(category::ITEM), None, 0, 5);
         assert!(by_id.total >= 1);
 
-        let deco = db.search("", Some(category::DECORATION), 0, 5);
+        let deco = db.search("", Some(category::DECORATION), None, 0, 5);
         assert_eq!(deco.items.len(), 5, "page size is respected");
         assert!(deco.total > 5, "there are more decorations than one page");
         assert!(deco.items.iter().all(|e| e.category == category::DECORATION));
         assert!(deco.categories.iter().any(|c| c.category == category::DECORATION));
+
+        let gems = db.search("", None, Some("gems"), 0, 200);
+        assert!(gems.total >= 30, "the gem group spans every 宝玉/红玉/天玉 variant");
+        assert!(gems.items.iter().all(|e| e.name_chs.contains('玉')));
+        assert!(
+            !gems.items.iter().any(|e| e.name_eng.to_lowercase().contains("armor sphere")),
+            "armor spheres are excluded from the gem group"
+        );
+        assert!(gems.items.iter().any(|e| e.name_chs.contains("零玉")));
+        assert!(gems.items.iter().any(|e| e.name_chs.contains("天玉")));
     }
 }

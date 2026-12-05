@@ -38,8 +38,8 @@ export const api = {
 
   summary: () => invoke<SaveSummary | null>("get_summary"),
 
-  queryItems: (query: string, category: number | null, offset: number, limit: number) =>
-    invoke<ItemPage>("query_items", { query, category, offset, limit }),
+  queryItems: (query: string, category: number | null, group: string | null, offset: number, limit: number) =>
+    invoke<ItemPage>("query_items", { query, category, group, offset, limit }),
 
   readArea: (slot: number, area: string) => invoke<AreaSnapshot>("read_area", { slot, area }),
 

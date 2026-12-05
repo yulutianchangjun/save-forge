@@ -14,6 +14,9 @@ Thumbs.db
 .vscode/
 .idea/
 
+# WorkBuddy session memory: contains local paths / Steam account ids, local only
+.workbuddy/
+
 # third-party reference checkout (50 MB) and the UI skill bundle (431 MB).
 # The reference is only needed to regenerate tools/layout.json and the constant
 # tables; clone https://github.com/EnderHDMC/MHWISaveEditor next to this repo

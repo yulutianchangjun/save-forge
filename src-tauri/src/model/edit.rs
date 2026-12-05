@@ -8,7 +8,7 @@
 use serde::Serialize;
 
 use crate::crypto;
-use crate::data::{category, ITEM_DB};
+use crate::data::{category, equipment_db, ITEM_DB};
 use crate::model::offsets;
 use crate::model::{put_u32, u32_at};
 
@@ -150,6 +150,9 @@ pub struct EquipRow {
     pub type_id: i32,
     pub type_label: &'static str,
     pub id: u32,
+    /// Resolved from the generated equipment table; empty when unknown.
+    pub name_chs: String,
+    pub name_eng: String,
     pub level: u32,
     pub points: u32,
     pub decos: [i32; 3],
@@ -189,6 +192,8 @@ impl EquipRow {
             awakens[i] = u16::from_le_bytes([img[at + 114 + i * 2], img[at + 115 + i * 2]]);
         }
         customs.copy_from_slice(&img[at + 98..at + 110]);
+        let id = u32_at(img, at + 12);
+        let resolved = equipment_db::name_for(cat, ty, id);
 
         EquipRow {
             index,
@@ -196,7 +201,9 @@ impl EquipRow {
             category_label: category_label(cat),
             type_id: ty,
             type_label: type_label(cat, ty),
-            id: u32_at(img, at + 12),
+            id,
+            name_chs: resolved.map(|n| n.name_chs.clone()).unwrap_or_default(),
+            name_eng: resolved.map(|n| n.name_eng.clone()).unwrap_or_default(),
             level: u32_at(img, at + 16),
             points: u32_at(img, at + 20),
             decos,
@@ -252,6 +259,7 @@ pub fn list_equipment(
     use offsets::slot as so;
     let base = slot_base(slot)?;
     let needle = query.trim().to_string();
+    let needle_lower = needle.to_lowercase();
 
     let mut hits = Vec::new();
     let mut used = 0;
@@ -273,8 +281,17 @@ pub fn list_equipment(
                 continue;
             }
         }
-        if !needle.is_empty() && !id.to_string().contains(&needle) {
-            continue;
+        if !needle.is_empty() {
+            let by_id = id.to_string().contains(&needle);
+            let by_name = equipment_db::name_for(cat, ty, id)
+                .map(|n| {
+                    n.name_chs.contains(&needle)
+                        || (!needle_lower.is_empty() && n.name_eng.to_lowercase().contains(&needle_lower))
+                })
+                .unwrap_or(false);
+            if !by_id && !by_name {
+                continue;
+            }
         }
         hits.push(index);
     }

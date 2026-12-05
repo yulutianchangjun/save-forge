@@ -1050,6 +1050,11 @@
   align-items: start;
 }
 
+/* 正式版隐藏诊断面板后，角色槽位独占整行 */
+.split--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .stack {
   display: flex;
   flex-direction: column;

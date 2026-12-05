@@ -7,6 +7,7 @@
 //! * `CustomFlags.bin` — seven bitmasks classifying every item id
 //!   (discoverable / obtainable / slinger ammo / appraisal / unavailable / dummy).
 
+pub mod equipment_db;
 pub mod gmd;
 pub mod item_db;
 pub mod monsters;

@@ -240,11 +240,58 @@ pub fn images_equivalent(a: &[u8], b: &[u8]) -> bool {
     true
 }
 
-/// Snapshots live in a sibling folder so they never sit next to the file the
-/// game scans, and so a folder copy keeps them together.
+/// Snapshots live outside the cloud-synced folder.
+///
+/// A Steam save sits in `.../<appid>/remote/SAVEDATA1000`, and Steam Cloud
+/// syncs *everything* under `remote/` — including a snapshot folder placed
+/// next to the save. That uploaded ~11 MB per snapshot, raced the game's own
+/// save upload and could stall saves when the sync failed. So when the save is
+/// inside `remote/`, snapshots go to `.../<appid>/saveforge-snapshots` (a
+/// sibling of `remote`, which Steam does not sync).
 pub fn snapshot_dir(target: &Path) -> PathBuf {
-    let dir = target.parent().unwrap_or_else(|| Path::new("."));
-    dir.join("saveforge-snapshots")
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    if parent.file_name().and_then(|name| name.to_str()) == Some("remote") {
+        if let Some(root) = parent.parent() {
+            return root.join("saveforge-snapshots");
+        }
+    }
+    parent.join("saveforge-snapshots")
+}
+
+/// Moves snapshots written by older builds out of `remote/saveforge-snapshots`.
+/// Runs on every open/list and is a no-op once the legacy folder is gone.
+pub fn migrate_legacy_snapshots(target: &Path) -> usize {
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    let legacy = parent.join("saveforge-snapshots");
+    let current = snapshot_dir(target);
+    if legacy == current || !legacy.is_dir() {
+        return 0;
+    }
+    if std::fs::create_dir_all(&current).is_err() {
+        return 0;
+    }
+    let mut moved = 0;
+    if let Ok(entries) = std::fs::read_dir(&legacy) {
+        for entry in entries.flatten() {
+            let src = entry.path();
+            if !src.is_file() {
+                continue;
+            }
+            let Some(name) = src.file_name() else { continue };
+            let dest = current.join(name);
+            if dest.exists() {
+                continue;
+            }
+            if std::fs::rename(&src, &dest).is_ok() {
+                moved += 1;
+            }
+        }
+    }
+    // Only succeeds when nothing is left behind; a non-empty folder is kept.
+    if moved > 0 {
+        let _ = std::fs::remove_dir(&legacy);
+    }
+    moved
 }
 
 pub fn snapshot_path_for(target: &Path) -> PathBuf {
@@ -268,6 +315,7 @@ pub fn snapshot_path_for(target: &Path) -> PathBuf {
 
 /// Copies the file into the snapshot folder before a write.
 pub fn take_snapshot(target: &Path) -> std::io::Result<PathBuf> {
+    migrate_legacy_snapshots(target);
     let dir = snapshot_dir(target);
     std::fs::create_dir_all(&dir)?;
     let path = snapshot_path_for(target);
@@ -315,6 +363,7 @@ pub struct SnapshotInfo {
 }
 
 pub fn list_snapshots(target: &Path) -> Vec<SnapshotInfo> {
+    migrate_legacy_snapshots(target);
     let dir = snapshot_dir(target);
     let stem = target
         .file_name()
@@ -465,6 +514,32 @@ mod tests {
             take_snapshot(&target).unwrap();
         }
         assert!(list_snapshots(&target).len() <= SNAPSHOT_KEEP, "the folder stays bounded");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn snapshots_stay_out_of_the_cloud_synced_remote_folder() {
+        let dir = std::env::temp_dir().join(format!("sf-test-cloud-{}", std::process::id()));
+        let app = dir.join("582010");
+        let remote = app.join("remote");
+        std::fs::create_dir_all(&remote).unwrap();
+        let target = remote.join("SAVEDATA1000");
+        std::fs::write(&target, b"x").unwrap();
+
+        // Snapshot dir must be a sibling of `remote`, never inside it.
+        assert_eq!(snapshot_dir(&target), app.join("saveforge-snapshots"));
+
+        // A legacy folder inside `remote` is migrated on first use.
+        let legacy = remote.join("saveforge-snapshots");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("SAVEDATA1000.1.bak"), b"old").unwrap();
+        assert_eq!(migrate_legacy_snapshots(&target), 1);
+        assert_eq!(
+            std::fs::read(app.join("saveforge-snapshots").join("SAVEDATA1000.1.bak")).unwrap(),
+            b"old"
+        );
+        assert!(!legacy.exists(), "empty legacy folder is removed");
 
         std::fs::remove_dir_all(&dir).ok();
     }

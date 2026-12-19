@@ -1,7 +1,7 @@
 {
   "name": "mhw-ib-save-forge",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "description": "Monster Hunter: World / Iceborne offline save editor — Tauri v2 + Rust headless core + Vue 3 tactical terminal",
   "scripts": {
